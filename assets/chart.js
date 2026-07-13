@@ -1,8 +1,15 @@
-const DATA_URL = "./data/nvda.json";
+// 在這裡增減股票即可，不需要改其他程式碼
+const STOCKS = [
+  { symbol: "NVDA", label: "NVDA", name: "NVIDIA Corporation", file: "./data/NVDA.json" },
+  { symbol: "TSM", label: "TSM", name: "台積電 ADR (TSMC)", file: "./data/TSM.json" },
+];
+
 const DISPLAY_DAYS = 30; // calendar days shown as "近一個月"
 const MA_PERIOD = 30;
 
 const root = document.getElementById("app");
+const dataCache = {}; // symbol -> parsed json (避免切換分頁重複 fetch)
+let activeSymbol = STOCKS[0].symbol;
 
 function fmt2(n) {
   return n.toFixed(2);
@@ -13,8 +20,28 @@ function fmtPct(n) {
   return `${s}${n.toFixed(2)}%`;
 }
 
+function renderTabs() {
+  const tabsHtml = STOCKS.map((s) => {
+    const active = s.symbol === activeSymbol ? "active" : "";
+    return `<button class="tab ${active}" data-symbol="${s.symbol}">${s.label}</button>`;
+  }).join("");
+  return `<div class="tabs" role="tablist">${tabsHtml}</div>`;
+}
+
+function attachTabHandlers() {
+  root.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const symbol = btn.dataset.symbol;
+      if (symbol === activeSymbol) return;
+      activeSymbol = symbol;
+      loadAndRender(symbol);
+    });
+  });
+}
+
 function setState(html) {
-  root.innerHTML = `<div class="card"><div class="state">${html}</div></div>`;
+  root.innerHTML = `${renderTabs()}<div class="card"><div class="state">${html}</div></div>`;
+  attachTabHandlers();
 }
 
 function computeMA(closes, period) {
@@ -210,6 +237,7 @@ function render(data) {
   `;
 
   root.innerHTML = `
+    ${renderTabs()}
     <div class="card">
       <div class="header">
         <div class="symbol-block">
@@ -248,23 +276,39 @@ function render(data) {
       }｜僅供參考，非投資建議</div>
     </div>
   `;
+  attachTabHandlers();
 }
 
-async function init() {
-  setState("讀取資料中…");
+async function loadAndRender(symbol) {
+  const stock = STOCKS.find((s) => s.symbol === symbol);
+  if (!stock) {
+    setState(`找不到股票設定：${symbol}`);
+    return;
+  }
+
+  setState(`讀取 ${stock.label} 資料中…`);
+
   try {
-    const res = await fetch(DATA_URL, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!data.history || data.history.length < 2) {
-      throw new Error("empty-history");
+    let data = dataCache[symbol];
+    if (!data) {
+      const res = await fetch(stock.file, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+      if (!data.history || data.history.length < 2) {
+        throw new Error("empty-history");
+      }
+      dataCache[symbol] = data;
     }
     render(data);
   } catch (err) {
     setState(
-      `資料讀取失敗（${err.message}）。<br>請確認 <code>data/nvda.json</code> 是否存在，或執行 GitHub Actions 更新資料。`
+      `${stock.label} 資料讀取失敗（${err.message}）。<br>請確認 <code>${stock.file}</code> 是否存在，或執行 GitHub Actions 更新資料。`
     );
   }
+}
+
+function init() {
+  loadAndRender(activeSymbol);
 }
 
 init();

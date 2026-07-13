@@ -84,26 +84,48 @@ def fetch(symbol: str, range_: str, interval: str = "1d"):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--symbol", default="NVDA")
+    parser.add_argument(
+        "--symbol",
+        nargs="+",
+        default=["NVDA"],
+        help="一個或多個代號，例如 --symbol NVDA TSM",
+    )
     parser.add_argument("--range", default="3mo", help="Yahoo range, e.g. 1mo/3mo/6mo")
     parser.add_argument("--interval", default="1d")
-    parser.add_argument("--out", default="data/nvda.json")
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="輸出路徑；只在單一 --symbol 時可指定，多個 symbol 時固定寫成 data/{SYMBOL}.json",
+    )
+    parser.add_argument("--outdir", default="data", help="多股票模式的輸出資料夾")
     args = parser.parse_args()
 
-    try:
-        data = fetch(args.symbol, args.range, args.interval)
-    except Exception as exc:  # noqa: BLE001
-        print(f"抓取失敗: {exc}", file=sys.stderr)
+    failures = []
+    for symbol in args.symbol:
+        try:
+            data = fetch(symbol, args.range, args.interval)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[{symbol}] 抓取失敗: {exc}", file=sys.stderr)
+            failures.append(symbol)
+            continue
+
+        if len(data["history"]) < 2:
+            print(f"[{symbol}] 抓取到的資料筆數不足，中止寫入以避免覆蓋成壞資料。", file=sys.stderr)
+            failures.append(symbol)
+            continue
+
+        out_path = (
+            args.out
+            if (args.out and len(args.symbol) == 1)
+            else f"{args.outdir}/{symbol.upper()}.json"
+        )
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        print(f"[{symbol}] 已寫入 {out_path}，共 {len(data['history'])} 筆資料。")
+
+    if failures:
+        print(f"以下代號抓取失敗，未更新：{', '.join(failures)}", file=sys.stderr)
         sys.exit(1)
-
-    if len(data["history"]) < 2:
-        print("抓取到的資料筆數不足，中止寫入以避免覆蓋成壞資料。", file=sys.stderr)
-        sys.exit(1)
-
-    with open(args.out, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-    print(f"已寫入 {args.out}，共 {len(data['history'])} 筆資料。")
 
 
 if __name__ == "__main__":
